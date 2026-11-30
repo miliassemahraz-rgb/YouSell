@@ -4744,6 +4744,8 @@ async def static_file(path: str):
 
     if f"/static/{path}" == auth.YOUCRAFT_PRESENTATION_PATH:
         return HTMLResponse(target.read_bytes())
+    if path == "yousell-demo.html":
+        return HTMLResponse(target.read_bytes(), headers={"Cache-Control": "no-store"})
 
     if target.suffix in BINARY_TYPES:
         return Response(

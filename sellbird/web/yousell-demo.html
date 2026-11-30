@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YouSell — Démonstration privée</title>
+<style>
+:root{font:16px system-ui,sans-serif;color:#152534;background:#eef2f5;--nav:#142939;--accent:#006858;--line:#d7e0e5}
+*{box-sizing:border-box}body{margin:0}header{background:var(--nav);color:white;padding:1.15rem max(1rem,calc((100vw - 1280px)/2));display:flex;justify-content:space-between;gap:1rem;align-items:center}header strong{font-size:1.4rem}header span{font-size:.9rem;color:#c6e3df}main{max-width:1312px;margin:auto;padding:2rem 1rem}h1{font-size:clamp(1.8rem,4vw,3rem);letter-spacing:-.045em;margin:.3rem 0}h2{margin:.3rem 0 1rem}p{line-height:1.5}small,.muted{color:#486070}.intro{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}.tabs,.actions,.filters{display:flex;flex-wrap:wrap;gap:.65rem;align-items:end}.tabs{margin:1.3rem 0}.panel{background:white;border:1px solid var(--line);border-radius:1rem;padding:1.2rem}.stages{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:.65rem;margin:1rem 0}.stage{text-align:left;min-height:72px}.stage strong{display:block;font-size:1.35rem}.filters{margin:1rem 0}.filters label:first-child{flex:1;min-width:190px}label{display:grid;gap:.32rem;font-weight:600}input,select,textarea,button{font:inherit;color:inherit}input:not([type=checkbox]),select,textarea{width:100%;padding:.62rem;border-radius:.55rem;border:1px solid #a5b8c2;background:white}textarea{resize:vertical;min-height:5rem}button{cursor:pointer;background:white;border:1px solid #a5b8c2;border-radius:.55rem;padding:.58rem .8rem;font-weight:650}button.primary,button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:white}button:hover{filter:brightness(.94)}:focus-visible{outline:3px solid #007eae;outline-offset:2px}.table{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:.8rem .65rem;border-bottom:1px solid var(--line);vertical-align:middle}th{color:#486070;font-size:.88rem}td:first-child{font-weight:700}td:last-child{text-align:right}.due{color:#9a330a;font-weight:700}.empty{padding:1rem;color:#486070}.form{display:grid;gap:.9rem}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:.9rem}dialog{padding:1.3rem;width:min(720px,calc(100% - 1.5rem));border:1px solid var(--line);border-radius:1rem}dialog::backdrop{background:#142939a0}fieldset{border:1px solid var(--line);border-radius:.6rem;padding:1rem}legend{font-weight:700}.error{color:#9a330a}#status{min-height:1.5rem}a{color:var(--accent)}[hidden]{display:none!important}@media(max-width:620px){main{padding-top:1rem}.filters>*{flex:auto}th,td{min-width:115px}}
+</style>
+</head>
+<body>
+<header><strong>YouSell</strong><span>Démonstration privée · aucun envoi réel</span></header>
+<main>
+<div class="intro"><div><small>Prospection / Ventes produit</small><h1>Ventes YouCraft</h1><p class="muted">Suivez les entreprises, les démonstrations et les prochaines relances.</p></div><button class="primary" id="add">Ajouter une opportunité</button></div>
+<nav class="tabs" aria-label="Ventes produit"><button id="tab-pipeline" aria-controls="pipeline" aria-pressed="true">Opportunités</button><button id="tab-offer" aria-controls="offer" aria-pressed="false">Offre YouCraft</button><button id="tab-collection" aria-controls="collection" aria-pressed="false">Collecte de prospects</button></nav>
+<section id="pipeline" class="panel" aria-label="Opportunités">
+<div id="stages" class="stages" aria-label="Filtrer par étape"></div>
+<div class="filters"><label>Entreprise<input id="search" type="search" placeholder="Rechercher par nom"></label>
+<label>Étape<select id="stage-filter"></select></label><button id="due-filter" aria-pressed="false">À relancer</button><button id="demo-filter" aria-pressed="false">Démos à préparer</button></div>
+<div class="table"><table><thead><tr><th scope="col">Entreprise</th><th scope="col">Étape</th><th scope="col">Prochaine action</th><th scope="col">Relance</th><th scope="col"><span class="muted">Fiche</span></th></tr></thead><tbody id="rows"></tbody></table></div>
+<p id="empty" class="empty" hidden>Aucune opportunité ne correspond à ces filtres.</p>
+</section>
+<section id="offer" class="panel" hidden>
+<h2>Offre YouCraft</h2>
+<form id="offer-form" class="form">
+<div class="actions"><button type="button" id="prefill">Préremplir avec YouCraft</button></div>
+<label>Cibles<input name="audience"></label><label>Bénéfice<textarea name="benefit"></textarea></label>
+<label>Tarif ou modèle d’abonnement<input name="pricing"></label>
+<div class="grid"><label>Lien « Voir la démo »<input name="view" type="url"></label><label>Lien « Réserver une démo »<input name="book" type="url"></label></div>
+<div class="actions"><button class="primary">Enregistrer l’offre</button><a id="view-link" hidden target="_blank" rel="noopener noreferrer">Voir la démo</a><a id="book-link" hidden target="_blank" rel="noopener noreferrer">Réserver une démo</a></div>
+</form>
+</section>
+<section id="collection" class="panel" hidden>
+<h2>Collecte de prospects</h2>
+<p id="collection-status" role="status"></p>
+<div class="actions">
+  <button id="collection-toggle" disabled>Activer la collecte automatique</button>
+  <button id="collection-refresh">Actualiser</button>
+</div>
+<form id="collection-search" class="filters">
+  <label>Secteur<input name="sector" placeholder="Ex. finance" maxlength="100"></label>
+  <label>Domaine web<input name="domain" maxlength="255"></label>
+  <label>Marché<select name="market"><option value="all">Tous les marchés couverts</option><option value="france">France</option><option value="europe">Autres marchés européens</option><option value="canada">Canada</option></select></label>
+  <button type="submit" class="primary">Rechercher</button>
+</form>
+<p id="collection-results-status" role="status"></p>
+<ul id="collection-results"></ul>
+</section>
+<p id="status" role="status"></p>
+</main>
+<dialog id="editor" aria-labelledby="editor-title"><form id="edit-form" class="form">
+<h2 id="editor-title">Opportunité</h2>
+<label>Entreprise<input name="company" required maxlength="160"></label>
+<div class="grid"><label>Étape<select name="stage"></select></label><label>Date de relance<input name="due" type="date"></label></div>
+<label>Prochaine action<input name="action" maxlength="240"></label>
+<fieldset class="form"><legend>Plan de pilote</legend>
+<label>Processus à tester<input name="process"></label>
+<div class="grid"><label>Responsable métier<input name="owner"></label><label>Date de décision<input name="decision" type="date"></label></div>
+<label>Critère de réussite<input name="criterion"></label>
+<div class="actions"><button type="button" id="build-prompt">Préparer le prompt YouCraft</button></div>
+<label id="prompt-label" hidden>Prompt à copier dans YouCraft<textarea id="prompt" readonly></textarea></label>
+</fieldset>
+<div class="actions"><button class="primary">Enregistrer</button><button type="button" id="cancel">Annuler</button></div>
+<p id="form-error" class="error" role="alert" hidden></p>
+</form></dialog>
+<script>
+const stages = {qualified:'Qualification',demo:'Démo',trial:'Essai ou pilote',proposal:'Proposition',won:'Gagné',lost:'Perdu'};
+const key = 'yousell-demo-privee-v1';
+const $ = id => document.getElementById(id);
+let state = {opportunities:[],offer:{}};
+try { const saved = localStorage.getItem(key); if (saved) state = JSON.parse(saved); } catch {}
+let editing = null;
+const editForm = $('edit-form');
+const offerForm = $('offer-form');
+const status = $('status');
+function save(next, message) {
+  try { localStorage.setItem(key, JSON.stringify(next)); }
+  catch { status.textContent = 'Le navigateur ne permet pas l’enregistrement local.'; return false; }
+  state = next;
+  status.textContent = message;
+  return true;
+}
+function dateKey(offset = 0) {
+  const date = new Date();
+  date.setDate(date.getDate() + offset);
+  return [date.getFullYear(), date.getMonth()+1, date.getDate()].map(n=>String(n).padStart(2,'0')).join('-');
+}
+function fold(value) { return value.trim().replace(/\s+/g,' ').toLocaleLowerCase('fr'); }
+function isDue(item) { return !!item.due && item.due <= dateKey() && !['won','lost'].includes(item.stage); }
+function node(tag, content) { const e = document.createElement(tag); if (content !== undefined) e.textContent = content; return e; }
+function pressed(button, value) { if (value !== undefined) button.setAttribute('aria-pressed', String(value)); return button.getAttribute('aria-pressed') === 'true'; }
+function render() {
+  const stage = $('stage-filter').value;
+  const search = fold($('search').value);
+  const dueOnly = pressed($('due-filter'));
+  const stagesBox = $('stages');
+  const active = document.activeElement?.dataset.stage;
+  stagesBox.replaceChildren();
+  for (const [id,label] of Object.entries(stages)) {
+    const button = node('button');
+    button.type = 'button'; button.className = 'stage'; button.dataset.stage = id;
+    pressed(button, id === stage);
+    button.append(node('strong',state.opportunities.filter(item=>item.stage===id).length),node('span',label));
+    button.onclick = () => { $('stage-filter').value = id === stage ? '' : id; render(); };
+    stagesBox.append(button);
+    if (active === id) button.focus();
+  }
+  pressed($('demo-filter'),stage === 'demo');
+  const rows = $('rows'); rows.replaceChildren();
+  const items = state.opportunities.filter(item => (!stage || item.stage === stage) && (!dueOnly || isDue(item)) && fold(item.company).includes(search));
+  items.sort((a,b)=>Number(isDue(b))-Number(isDue(a)) || (a.due || '9999').localeCompare(b.due || '9999') || a.company.localeCompare(b.company,'fr'));
+  for(const item of items) {
+    const row=node('tr');
+    const due=node('td',item.due ? new Intl.DateTimeFormat('fr-FR').format(new Date(item.due+'T12:00:00')) : '—');
+    if(isDue(item)) due.className='due';
+    const last=node('td'); const open=node('button','Ouvrir');
+    open.setAttribute('aria-label','Ouvrir la fiche de '+item.company);
+    open.onclick=()=>openEditor(item);
+    last.append(open);
+    row.append(node('td',item.company),node('td',stages[item.stage]),node('td',item.action || '—'),due,last);
+    rows.append(row);
+  }
+  $('empty').hidden=items.length>0;
+}
+function openEditor(item) {
+  editing=item?.id ?? null;
+  editForm.reset();
+  $('editor-title').textContent=item ? item.company : 'Nouvelle opportunité';
+  for(const [field,value] of Object.entries(item || {stage:'qualified'})) {
+    if(editForm.elements.namedItem(field)) editForm.elements.namedItem(field).value=value;
+  }
+  $('form-error').hidden=true;
+  $('prompt-label').hidden=true;
+  $('editor').showModal();
+}
+function tab(name) {
+  for(const id of ['pipeline','offer','collection']) { $(id).hidden=id!==name; pressed($('tab-'+id),id===name); }
+}
+$('tab-pipeline').onclick=()=>tab('pipeline');
+$('tab-offer').onclick=()=>tab('offer');
+$('tab-collection').onclick=()=>{ tab('collection'); refreshCollection(); };
+$('stage-filter').append(new Option('Toutes les étapes',''));
+for(const [value,label] of Object.entries(stages)) { $('stage-filter').append(new Option(label,value)); editForm.elements.stage.append(new Option(label,value)); }
+$('stage-filter').onchange=render;
+$('search').oninput=render;
+$('due-filter').onclick=()=>{pressed($('due-filter'),!pressed($('due-filter')));render();};
+$('demo-filter').onclick=()=>{$('stage-filter').value=pressed($('demo-filter'))?'':'demo';render();};
+$('add').onclick=()=>{tab('pipeline');openEditor();};
+$('cancel').onclick=()=>$('editor').close();
+$('build-prompt').onclick=()=>{
+  const f=Object.fromEntries(new FormData(editForm));
+  $('prompt').value=[
+    'Crée une application de démonstration YouCraft avec des données fictives.',
+    'Entreprise : '+(f.company || 'à renseigner'),
+    'Processus : '+(f.process || 'à renseigner'),
+    'Responsable métier : '+(f.owner || 'à renseigner'),
+    'Critère de réussite : '+(f.criterion || 'à renseigner'),
+    'Date de décision : '+(f.decision || 'à renseigner'),
+    'Définis les rôles et les accès. Prépare un scénario en trois étapes qui permet de vérifier le critère de réussite.'
+  ].join('\n');
+  $('prompt-label').hidden=false; $('prompt').focus(); $('prompt').select();
+};
+editForm.onsubmit=event=>{
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(editForm));
+  values.company=values.company.trim();
+  const duplicate=state.opportunities.some(item=>item.id!==editing && fold(item.company)===fold(values.company));
+  if(!values.company || duplicate) {
+    $('form-error').textContent=duplicate?'Une opportunité existe déjà pour cette entreprise.':'Renseignez le nom de l’entreprise.';
+    $('form-error').hidden=false; return;
+  }
+  if(editing===null && !values.due && values.stage==='proposal') values.due=dateKey(3);
+  const item={...values,id:editing ?? (globalThis.crypto?.randomUUID?.() || String(Date.now()))};
+  const opportunities=editing===null?[...state.opportunities,item]:state.opportunities.map(previous=>previous.id===editing?item:previous);
+  if(save({...state,opportunities},'Opportunité enregistrée.')) { $('editor').close(); render(); }
+  else { $('form-error').textContent=status.textContent; $('form-error').hidden=false; }
+};
+function updateOfferLinks() {
+  for(const field of ['view','book']) {
+    const link=$(field+'-link');
+    const url=state.offer[field] || '';
+    link.hidden=!/^https?:\/\//i.test(url);
+    if(link.hidden) link.removeAttribute('href'); else link.href=url;
+  }
+}
+for(const [field,value] of Object.entries(state.offer)) {
+  if(offerForm.elements.namedItem(field)) offerForm.elements.namedItem(field).value=value;
+}
+$('prefill').onclick=()=>{
+  const fields=offerForm.elements;
+  fields.audience.value ||= 'Finance, RH, Opérations et DSI';
+  fields.benefit.value ||= 'Transformer un besoin métier en application, agent IA ou workflow.';
+  fields.pricing.value ||= 'Abonnement SaaS';
+  fields.book.value ||= 'https://calendly.com/you-craft/meeting';
+};
+offerForm.onsubmit=event=>{
+  event.preventDefault();
+  const offer=Object.fromEntries(new FormData(offerForm));
+  for(const field of ['view','book']) {
+    if(offer[field] && !/^https?:\/\//i.test(offer[field])) {status.textContent='Utilisez un lien commençant par https:// ou http://.';return;}
+  }
+  if(save({...state,offer},'Offre enregistrée.')) updateOfferLinks();
+};
+let collectionEnabled = null;
+let resultsRequest = 0;
+const collectionStatus = $('collection-status');
+const collectionToggle = $('collection-toggle');
+const resultsStatus = $('collection-results-status');
+const backendDemoPath = '/static/yousell-demo.html';
+const dashboardTokenKey = 'sellbird-dashboard-token';
+
+function dashboardToken() {
+  if (location.pathname !== backendDemoPath) return '';
+  try { return sessionStorage.getItem(dashboardTokenKey) || ''; } catch { return ''; }
+}
+
+async function collectionApi(path, options = {}) {
+  const token = dashboardToken();
+  if (!token) throw new Error('Ouvrez cette démo depuis le tableau de bord YouSell connecté au moteur.');
+  const response = await fetch(path, {
+    ...options, cache:'no-store', redirect:'error', mode:'same-origin', credentials:'omit',
+    headers:{Authorization:'Bearer '+token, ...(options.headers || {})}
+  });
+  if (response.status === 401 || response.status === 403) throw new Error('Session YouSell indisponible. Rouvrez la démo depuis le tableau de bord.');
+  if (!response.ok) throw new Error('Le moteur YouSell ne répond pas à cette demande.');
+  return response.json();
+}
+
+function showCollection(data) {
+  if (typeof data.enabled !== 'boolean') throw new Error('État de la collecte indisponible.');
+  collectionEnabled = data.enabled;
+  collectionToggle.disabled = false;
+  collectionToggle.textContent = data.enabled ? 'Désactiver la collecte automatique' : 'Activer la collecte automatique';
+  const last = data.last_run ? ' Dernière tentative : ' + new Date(data.last_run).toLocaleString('fr-FR') + '.' : '';
+  collectionStatus.textContent = data.enabled
+    ? 'Collecte quotidienne activée. ' + (data.status || 'En attente du moteur.') + last
+    : 'Collecte automatique désactivée.';
+}
+
+async function refreshCollection() {
+  collectionToggle.disabled = true;
+  try { showCollection(await collectionApi('/api/discover/youcraft-auto')); }
+  catch (error) { collectionEnabled = null; collectionStatus.textContent = error.message; }
+  await loadCollectedProspects();
+}
+
+async function loadCollectedProspects() {
+  const request = ++resultsRequest;
+  const list = $('collection-results');
+  list.replaceChildren();
+  resultsStatus.textContent = '';
+  if (!dashboardToken()) return;
+  const params = new URLSearchParams(new FormData($('collection-search')));
+  params.set('source','internet');
+  resultsStatus.textContent = 'Chargement des prospects…';
+  try {
+    const data = await collectionApi('/api/product-sales/prospects?' + params);
+    if (request !== resultsRequest) return;
+    resultsStatus.textContent = data.matched + ' entreprise(s) correspondante(s)' +
+      (data.results.length < data.matched ? ' · 50 premiers résultats affichés' : '') + '.';
+    for (const prospect of data.results) {
+      const row = node('li');
+      row.append(node('strong',prospect.company));
+      const context = [prospect.name,prospect.title,prospect.industry,prospect.country,prospect.domain].filter(Boolean).join(' · ');
+      if (context) row.append(node('p',context));
+      if (prospect.use_case) row.append(node('p','Cas d’usage : '+prospect.use_case));
+      if (prospect.signal?.url?.startsWith('https://')) {
+        const source = node('a',prospect.signal.label || 'Voir la source');
+        source.href = prospect.signal.url; source.target = '_blank'; source.rel = 'noopener noreferrer';
+        row.append(source, ' ');
+      }
+      const add = node('button','Ajouter au suivi');
+      const exists = () => state.opportunities.some(item => fold(item.company) === fold(prospect.company));
+      function updateButton() { add.disabled = exists(); add.textContent = add.disabled ? 'Déjà dans le suivi' : 'Ajouter au suivi'; }
+      updateButton();
+      add.onclick = () => {
+        if (exists()) { updateButton(); return; }
+        const item = {
+          id:globalThis.crypto.randomUUID(), company:prospect.company, stage:'qualified', due:'',
+          action:prospect.use_case ? ('Valider en démo : '+prospect.use_case).slice(0,240) : 'Vérifier le besoin métier avant de proposer une démo'
+        };
+        if (save({...state, opportunities:[...state.opportunities,item]},'Prospect ajouté au suivi de la démonstration.')) {
+          updateButton(); render();
+        }
+      };
+      row.append(add);
+      list.append(row);
+    }
+  } catch (error) { if (request === resultsRequest) resultsStatus.textContent = error.message; }
+}
+
+$('collection-search').onsubmit = event => { event.preventDefault(); loadCollectedProspects(); };
+$('collection-refresh').onclick = refreshCollection;
+collectionToggle.onclick = async () => {
+  if (collectionEnabled === null) return;
+  collectionToggle.disabled = true;
+  try {
+    showCollection(await collectionApi('/api/discover/youcraft-auto',{
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({enabled:!collectionEnabled})
+    }));
+  } catch (error) {
+    collectionStatus.textContent = error.message;
+    collectionToggle.disabled = false;
+  }
+};
+updateOfferLinks(); render();
+</script>
+</body>
+</html>
