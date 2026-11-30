@@ -162,7 +162,7 @@ function formatDate(d) {
     if (/^\d{4}-\d\d-\d\dT/.test(t) && !/[zZ]$|[+-]\d\d:?\d\d$/.test(t)) t += 'Z';  // stored UTC
     const dt = new Date(t);
     if (isNaN(dt)) return escHtml(d);
-    return dt.toLocaleString('en-US', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+    return dt.toLocaleString('fr-FR', {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
   } catch { return escHtml(d); }
 }
 
@@ -198,10 +198,10 @@ function relTime(d) {
   if (mins >= -1 && mins < 1) return 'just now';
   if (mins >= 1 && mins < 60) return mins + 'm ago';
   if (mins >= 60 && mins < 60 * 24) return Math.round(mins / 60) + 'h ago';
-  if (mins >= 60 * 24 && mins < 60 * 48) return 'Yesterday';
+  if (mins >= 60 * 24 && mins < 60 * 48) return 'Hier';
   const opts = {month: 'short', day: 'numeric'};
   if (dt.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric';
-  return dt.toLocaleDateString('en-US', opts);
+  return dt.toLocaleDateString('fr-FR', opts);
 }
 
 function dayLabel(d) {
@@ -210,14 +210,14 @@ function dayLabel(d) {
   const today = new Date(); today.setHours(0, 0, 0, 0);
   const that = new Date(dt); that.setHours(0, 0, 0, 0);
   const diff = Math.round((today - that) / 86400000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Yesterday';
-  return dt.toLocaleDateString('en-US', {weekday: 'long', month: 'short', day: 'numeric'});
+  if (diff === 0) return 'Aujourd’hui';
+  if (diff === 1) return 'Hier';
+  return dt.toLocaleDateString('fr-FR', {weekday: 'long', month: 'short', day: 'numeric'});
 }
 
 function timeOfDay(d) {
   const dt = parseTs(d);
-  return isNaN(dt) ? '' : dt.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'});
+  return isNaN(dt) ? '' : dt.toLocaleTimeString('fr-FR', {hour: 'numeric', minute: '2-digit'});
 }
 
 // Columns of a tiny bar chart; the last day is "today".
@@ -430,8 +430,8 @@ function emptyState(glyph, title, copy) {
 }
 
 function offlineState() {
-  return emptyState('&#9888;', 'Dashboard can\'t reach the server',
-    'The dashboard process may have stopped. Restart it with <b>sellbird dashboard</b> and refresh this page.');
+  return emptyState('&#9888;', 'Le tableau de bord ne peut pas joindre le serveur',
+    'Relancez le tableau de bord avec <b>sellbird dashboard</b>, puis actualisez cette page.');
 }
 
 async function api(path, opts) {
@@ -483,7 +483,7 @@ function showLock(reason) {
   const dot = document.getElementById('header-dot');
   const text = document.getElementById('header-status-text');
   if (dot) dot.className = 'status-dot offline';
-  if (text) text.textContent = 'Locked';
+  if (text) text.textContent = 'Verrouillé';
 }
 
 function hideLock() {
@@ -499,7 +499,7 @@ function unlockWithToken(event) {
   input.value = '';
   if (!setAuthToken(value)) {
     document.getElementById('lock-reason').textContent =
-      'That doesn\'t look like a dashboard token. Copy it again from the link or data/dashboard-token.';
+      'Le jeton est invalide. Copiez-le à nouveau depuis le lien ou le fichier data/dashboard-token.';
     return;
   }
   hideLock();
@@ -556,23 +556,23 @@ const SCREENS = {
   today:         {place: 'today'},
   stat:          {place: 'today', parent: 'today'},
   log:           {place: 'today', parent: 'today'},
-  outbox:        {place: 'outbound', pill: 'Waiting for you', count: 'nav-outbox'},
-  conversations: {place: 'outbound', pill: 'Replies', count: 'nav-conversations'},
-  campaigns:     {place: 'outbound', pill: 'Campaigns'},
+  outbox:        {place: 'outbound', pill: 'En attente de validation', count: 'nav-outbox'},
+  conversations: {place: 'outbound', pill: 'Réponses', count: 'nav-conversations'},
+  campaigns:     {place: 'outbound', pill: 'Campagnes'},
   'product-sales': {place: 'outbound', pill: 'Ventes produit'},
-  discover:      {place: 'outbound', pill: 'Find businesses'},
-  signals:       {place: 'outbound', pill: 'Signals', count: 'nav-signals'},
-  social:        {place: 'outbound', pill: 'Social', count: 'nav-social'},
-  leads:         {place: 'inbound', pill: 'Leads', count: 'nav-leads'},
-  texts:         {place: 'inbound', pill: 'Texts', count: 'nav-texts'},
+  discover:      {place: 'outbound', pill: 'Rechercher des entreprises'},
+  signals:       {place: 'outbound', pill: 'Signaux d’achat', count: 'nav-signals'},
+  social:        {place: 'outbound', pill: 'Réseaux sociaux', count: 'nav-social'},
+  leads:         {place: 'inbound', pill: 'Prospects entrants', count: 'nav-leads'},
+  texts:         {place: 'inbound', pill: 'SMS', count: 'nav-texts'},
   mentions:      {place: 'inbound', pill: 'Mentions', count: 'nav-mentions'},
   mentionsetup:  {place: 'inbound', parent: 'mentions'},
-  prospects:     {place: 'people', pill: 'People'},
-  companies:     {place: 'people', pill: 'Companies'},
+  prospects:     {place: 'people', pill: 'Contacts'},
+  companies:     {place: 'people', pill: 'Entreprises'},
   person:        {place: 'people', parent: 'prospects'},
   calendar:      {place: 'calendar'},
-  numbers:       {place: 'numbers', pill: 'Overview'},
-  usage:         {place: 'numbers', pill: 'Model usage'},
+  numbers:       {place: 'numbers', pill: 'Vue d’ensemble'},
+  usage:         {place: 'numbers', pill: 'Utilisation des modèles'},
   setup:         {place: 'setup'},
   suite:         {place: 'setup', parent: 'setup'},
   company:       {place: 'setup', parent: 'setup'},
@@ -593,7 +593,7 @@ const SCREEN_ALIASES = {outbound: 'outbox', inbound: 'leads', inbox: 'conversati
                         contacts: 'prospects', replies: 'conversations'};
 // Screens that are one decision or one form stay chat width.
 const CARD_SCREENS = ['company', 'settings', 'controls', 'help'];
-const PARENT_NAMES = {setup: 'Set up', prospects: 'People', mentions: 'Mentions', today: 'Today'};
+const PARENT_NAMES = {setup: 'Configuration', prospects: 'Contacts', mentions: 'Mentions', today: 'Aujourd’hui'};
 let _personId = '';     // whose page the person screen shows
 let _statKey = 'found';  // which number the stat screen shows
 
@@ -778,8 +778,8 @@ async function loadToday() {
   if (!data) { el.innerHTML = offlineState(); return; }
   if (data.error) {
     // A failed check must never read as "Nothing needs you".
-    el.innerHTML = emptyState(icon('alert'), 'Couldn\'t check what needs you',
-      'The dashboard hit an error reading Sellbird\'s data: ' + escHtml(data.error));
+    el.innerHTML = emptyState(icon('alert'), 'Impossible de charger les actions à traiter',
+      'Erreur de lecture des données Sellbird. ' + escHtml(data.error));
     return;
   }
 
@@ -793,14 +793,14 @@ async function loadToday() {
   const panel = document.getElementById('today-needs');
   if (panel) {
     panel.classList.toggle('attn', needs > 0);
-    panel.querySelector('h2').innerHTML = 'Needs you' + (needs ? '<span class="h-right">' + onlyYou() + '</span>' : '');
+    panel.querySelector('h2').innerHTML = 'À traiter' + (needs ? '<span class="h-right">' + onlyYou() + '</span>' : '');
   }
   if (!items.length) {
     el.innerHTML = '<div class="w"><div class="row">' +
       '<span class="who tone-good" aria-hidden="true">' + icon('check') + '</span><div class="grow">' +
-      '<p class="t">Nothing needs you</p>' +
-      '<p class="s">Sellbird has everything it needs. Anything that takes a decision, ' +
-      'like an email to approve or a signal to confirm, shows up here.</p>' +
+      '<p class="t">Aucune action à traiter</p>' +
+      '<p class="s">Les actions qui demandent votre décision, ' +
+      'comme un e-mail à approuver ou un signal à confirmer, apparaîtront ici.</p>' +
       '</div></div></div>';
     return;
   }
@@ -820,7 +820,7 @@ async function loadToday() {
       '<button class="btn btn-sm rowbtn ' + (tone === 'good' ? 'btn-secondary' : 'btn-primary') +
         '" onclick="goTab(' + jsq(it.tab) + ')">' + escHtml(it.action) + '</button>' +
     '</div>';
-  }).join('') + '<p class="w-f">Nothing sends until you approve it, unless you turned on autopilot.</p></div>';
+  }).join('') + '<p class="w-f">En mode Approbation, vous validez chaque envoi. Le mode Autopilot autorise les envois automatiques.</p></div>';
 }
 
 // Words on a button that ask for a decision. Anything else only opens a screen.
@@ -1002,7 +1002,7 @@ async function todayAnswer(data, needs) {
   const then = waiting
     ? ' ' + plural(waiting, 'email is', 'emails are') + ' waiting for your OK.'
     : needs ? ' ' + plural(needs, 'thing needs', 'things need') + ' you.' : ' Nothing needs you.';
-  const date = new Date().toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'});
+  const date = new Date().toLocaleDateString('fr-FR', {weekday: 'long', month: 'long', day: 'numeric'});
   setAnswer('today', needs ? toneBadge('warn', needs + ' need you') : toneBadge('good', 'All clear'), first + then, date);
 }
 
@@ -1975,7 +1975,7 @@ async function loadUsage() {
         '<span class="chip">cached <b>' + fmtTokens(p.cache_read_tokens) + '</b></span>' +
       '</div></div>';
   };
-  statsEl.innerHTML = card('Today', t.today) + card('Last 7 Days', t.week) + card('Last 30 Days', t.month);
+  statsEl.innerHTML = card('Aujourd’hui', t.today) + card('Last 7 Days', t.week) + card('Last 30 Days', t.month);
 
   // Daily columns — output tokens per day (the work done)
   const dailyEl = document.getElementById('usage-daily');
@@ -3058,8 +3058,8 @@ async function loadCampaigns() {
   if (!data) { el.innerHTML = offlineState(); return; }
   _campaigns = data;
   if (!data.length) {
-    el.innerHTML = emptyState(icon('campaigns'), 'No campaigns yet',
-      'The Writer agent hasn\'t drafted any sequences. It kicks in automatically once Sellbird has scored prospects to write for.');
+    el.innerHTML = emptyState(icon('campaigns'), 'Aucune campagne pour le moment',
+      'L’agent de rédaction prépare une séquence dès que Sellbird a évalué des prospects à contacter.');
     return;
   }
   const pipe = await api('/api/pipeline');
@@ -3130,11 +3130,11 @@ const STAGE_LABELS = {
   negotiating: 'Negotiating', closing: 'Closing', closed_won: 'Won', closed_lost: 'Lost',
 };
 const CONVO_FILTERS = [
-  ['needs', 'Needs you', c => !!c.draft || c.status === 'needs_human'],
-  ['open', 'Open', c => c.status !== 'closed' && c.status !== 'awaiting_reply'],
-  ['awaiting', 'Awaiting reply', c => c.status === 'awaiting_reply'],
-  ['closed', 'Closed', c => c.status === 'closed'],
-  ['all', 'All', () => true],
+  ['needs', 'À traiter', c => !!c.draft || c.status === 'needs_human'],
+  ['open', 'Ouvertes', c => c.status !== 'closed' && c.status !== 'awaiting_reply'],
+  ['awaiting', 'En attente de réponse', c => c.status === 'awaiting_reply'],
+  ['closed', 'Clôturées', c => c.status === 'closed'],
+  ['all', 'Toutes', () => true],
 ];
 
 async function loadConversations() {
@@ -3143,8 +3143,8 @@ async function loadConversations() {
   if (!data) { el.innerHTML = offlineState(); return; }
   _convos = data;
   if (!data.length) {
-    el.innerHTML = emptyState(icon('conversations'), 'No conversations yet',
-      'No prospects have replied so far. When they do, the Handler agent classifies each reply and responds. Every thread shows up here.');
+    el.innerHTML = emptyState(icon('conversations'), 'Aucune conversation pour le moment',
+      'Les réponses apparaîtront ici avec leur fil de discussion et leur état de traitement.');
     return;
   }
   // Open on "Needs you" only when something needs you.
@@ -3158,7 +3158,7 @@ function setConvoFilter(f) { _convoFilter = f; renderConversations(); }
 function renderConversations() {
   const el = document.getElementById('conversations-list');
   const filter = CONVO_FILTERS.find(f => f[0] === _convoFilter) || CONVO_FILTERS[CONVO_FILTERS.length - 1];
-  const bar = '<div class="toolbar"><div class="chips" role="group" aria-label="Filter conversations">' +
+  const bar = '<div class="toolbar"><div class="chips" role="group" aria-label="Filtrer les conversations">' +
     CONVO_FILTERS.map(f => '<button type="button" class="chip-btn' + (f[0] === filter[0] ? ' on' : '') + '" aria-pressed="' + (f[0] === filter[0]) +
       '" onclick="setConvoFilter(\'' + f[0] + '\')">' + f[1] + ' <b>' +
       _convos.filter(f[2]).length + '</b></button>').join('') + '</div></div>';
@@ -3167,8 +3167,8 @@ function renderConversations() {
   const shown = _convos.filter(filter[2]).map((c, i) => [c, i])
     .sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(x => x[0]);
   if (!shown.length) {
-    el.innerHTML = bar + '<div class="card">' + emptyState(icon('check'), 'Nothing here',
-      'No conversation matches this filter.') + '</div>';
+    el.innerHTML = bar + '<div class="card">' + emptyState(icon('check'), 'Aucun résultat',
+      'Aucune conversation ne correspond à ce filtre.') + '</div>';
     return;
   }
   el.innerHTML = bar + shown.map(convoCard).join('');
@@ -3290,7 +3290,7 @@ function inboxMeter(ib) {
 function inboxDate(iso) {
   if (!iso) return '';
   const d = new Date(iso.length === 10 ? iso + 'T00:00:00' : iso);
-  return isNaN(d) ? iso : d.toLocaleDateString(undefined, {month: 'short', day: 'numeric', year: 'numeric'});
+  return isNaN(d) ? iso : d.toLocaleDateString('fr-FR', {month: 'short', day: 'numeric', year: 'numeric'});
 }
 
 async function loadInboxes() {
@@ -3806,7 +3806,7 @@ function calEntries(data, iso) {
 function calWhen(h) {
   if (h === null || h === undefined) return '';
   const d = new Date(); d.setHours(Math.floor(h), Math.round((h % 1) * 60), 0, 0);
-  return d.toLocaleTimeString(undefined, {hour: 'numeric', minute: '2-digit'});
+  return d.toLocaleTimeString('fr-FR', {hour: 'numeric', minute: '2-digit'});
 }
 function calEntryClick(e) {
   return e.person ? 'openPerson(' + jsq(e.person) + ')' : e.kind === 'reply' ? "goTab('conversations')" : "goTab('outbox')";
@@ -3818,16 +3818,16 @@ function calendarHtml(data) {
   const r = calRange();
   const a = _calAnchor || calToday();
   const end = new Date(r.start); end.setDate(end.getDate() + 6);
-  const md = d => d.toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
+  const md = d => d.toLocaleDateString('fr-FR', {month: 'short', day: 'numeric'});
   const title = _calView === 'week'
     ? md(r.start) + ' to ' + (r.start.getMonth() === end.getMonth() ? String(end.getDate()) : md(end)) + ', ' + end.getFullYear()
-    : a.toLocaleDateString(undefined, {month: 'long', year: 'numeric'});
+    : a.toLocaleDateString('fr-FR', {month: 'long', year: 'numeric'});
   const onToday = _calView === 'week' ? isoDay(r.start) === isoDay(calMonday(calToday()))
     : a.getFullYear() === calToday().getFullYear() && a.getMonth() === calToday().getMonth();
   const bar = '<div class="calbar"><h2 class="cal-title">' + escHtml(title) + '</h2>' +
     '<div class="cal-nav"><button type="button" class="btn btn-secondary btn-sm btn-icon" aria-label="Previous ' + _calView + '" title="Previous (left arrow)" onclick="calMove(-1)">' +
       '<svg class="icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></svg></button>' +
-      '<button type="button" class="btn btn-secondary btn-sm" onclick="calMove(0)"' + (onToday ? ' aria-disabled="true"' : '') + ' title="Today (T)">Today</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" onclick="calMove(0)"' + (onToday ? ' aria-disabled="true"' : '') + ' title="Aujourd’hui (T)">Aujourd’hui</button>' +
       '<button type="button" class="btn btn-secondary btn-sm btn-icon" aria-label="Next ' + _calView + '" title="Next (right arrow)" onclick="calMove(1)">' +
       '<svg class="icon" aria-hidden="true" viewBox="0 0 16 16"><path d="m6 3 5 5-5 5"/></svg></button></div>' +
     '<div class="seg" role="group" aria-label="View">' + [['week', 'Week'], ['month', 'Month']].map(v =>
@@ -3851,7 +3851,7 @@ function calWeekHtml(data) {
   const days = data.days || [];
   const head = '<div class="wk-head"><span></span>' + days.map(d => {
     const dt = new Date(d.date + 'T00:00:00');
-    return '<span class="wk-d' + (d.date === today ? ' today' : '') + '"><small>' + dt.toLocaleDateString(undefined, {weekday: 'short'}) +
+    return '<span class="wk-d' + (d.date === today ? ' today' : '') + '"><small>' + dt.toLocaleDateString('fr-FR', {weekday: 'short'}) +
       '</small><b>' + dt.getDate() + '</b></span>';
   }).join('') + '</div>';
   // Above the hours: meetings with no time, and replies.
@@ -3860,7 +3860,7 @@ function calWeekHtml(data) {
     '<div class="wk-allcell">' + list.map(e => '<button type="button" class="chip ' + e.kind + '" onclick="' + calEntryClick(e) + '">' +
       escHtml(e.label) + '</button>').join('') + '</div>').join('') + '</div>' : '';
   let hours = '';
-  const hourName = h => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.toLocaleTimeString(undefined, {hour: 'numeric'}); };
+  const hourName = h => { const d = new Date(); d.setHours(h, 0, 0, 0); return d.toLocaleTimeString('fr-FR', {hour: 'numeric'}); };
   for (let h = h0; h < h1; h++) hours += '<div class="wk-hr" style="top:' + (h - h0) * CAL_HOUR + 'px"><span>' + hourName(h) + '</span></div>';
   const now = new Date();
   const nowH = now.getHours() + now.getMinutes() / 60;
@@ -3888,13 +3888,13 @@ function calMonthHtml(data) {
   const today = isoDay(calToday());
   const names = [];
   const mon = calMonday(calToday());
-  for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(d.getDate() + i); names.push(d.toLocaleDateString(undefined, {weekday: 'short'})); }
+  for (let i = 0; i < 7; i++) { const d = new Date(mon); d.setDate(d.getDate() + i); names.push(d.toLocaleDateString('fr-FR', {weekday: 'short'})); }
   const cells = (data.days || []).map(d => {
     const list = calEntries(data, d.date);
     const show = list.slice(0, 2), more = list.length - show.length;
     const dt = new Date(d.date + 'T00:00:00');
     const out = !calInMonth(d.date);
-    const label = dt.toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'}) +
+    const label = dt.toLocaleDateString('fr-FR', {weekday: 'long', month: 'long', day: 'numeric'}) +
       (list.length ? ', ' + list.map(e => e.label + ' ' + e.sub.toLowerCase()).join(', ') : ', nothing');
     return '<button type="button" class="mcell' + (out ? ' out' : '') + (d.date === today ? ' today' : '') + (d.date === _calDay ? ' sel' : '') +
       '" data-day="' + d.date + '" aria-label="' + escHtml(label) + '" onclick="calOpenDay(\'' + d.date + '\')"><span class="mnum">' + dt.getDate() + '</span>' +
@@ -3909,7 +3909,7 @@ function calDayHtml(data, iso) {
   if (!iso) return '<p class="cal-hint">Pick a day to see what is on it.</p>';
   const list = calEntries(data, iso);
   const dt = new Date(iso + 'T00:00:00');
-  return '<div class="cal-dayhead">' + escHtml(dt.toLocaleDateString(undefined, {weekday: 'long', month: 'long', day: 'numeric'})) + '</div>' +
+  return '<div class="cal-dayhead">' + escHtml(dt.toLocaleDateString('fr-FR', {weekday: 'long', month: 'long', day: 'numeric'})) + '</div>' +
     '<div class="w">' + (list.map(calRow).join('') || '<div class="row"><div class="grow"><p class="s">Nothing ' +
       (iso < isoDay(calToday()) ? 'went out' : 'is scheduled') + ' this day.</p></div></div>') + '</div>';
 }
@@ -3930,7 +3930,7 @@ function calAgendaHtml(data) {
     if (!list.length && d.date !== today) return '';
     const dt = new Date(d.date + 'T00:00:00');
     return '<div class="ag-day' + (d.date === today ? ' today' : '') + '"><div class="cal-dayhead">' +
-      escHtml(dt.toLocaleDateString(undefined, {weekday: 'short', month: 'short', day: 'numeric'})) + (d.date === today ? ' <span class="tag info">Today</span>' : '') +
+      escHtml(dt.toLocaleDateString('fr-FR', {weekday: 'short', month: 'short', day: 'numeric'})) + (d.date === today ? ' <span class="tag info">Aujourd’hui</span>' : '') +
       '</div><div class="w">' + (list.map(calRow).join('') || '<div class="row"><div class="grow"><p class="s">Nothing today.</p></div></div>') + '</div></div>';
   }).join('');
   return '<div class="agenda">' + (blocks || '<p class="cal-hint">Nothing ' + (_calView === 'week' ? 'this week' : 'this month') + '.</p>') + '</div>';
@@ -4078,7 +4078,7 @@ function paintNumBreak() {
   const camp = _numBreak === 'campaign';
   const rows = (camp ? _numbers.by_campaign : _numbers.by_inbox) || [];
   if (!rows.length) {
-    el.innerHTML = '<div class="w"><div class="row"><div class="grow"><p class="t">' + (camp ? 'No campaigns yet' : 'No inboxes yet') + '</p>' +
+    el.innerHTML = '<div class="w"><div class="row"><div class="grow"><p class="t">' + (camp ? 'Aucune campagne pour le moment' : 'No inboxes yet') + '</p>' +
       '<p class="s">' + (camp ? 'A campaign shows here once Sellbird writes one.' : 'Add an inbox and what it sends shows here.') + '</p></div>' +
       (camp ? '' : fixBtn('Open Inboxes', 'inboxes', '', 'btn-secondary')) + '</div></div>';
     return;
@@ -5429,9 +5429,9 @@ function rangeTabs(fn) {
 function rangeWords(days) { return days ? 'the last ' + days + ' days' : 'all time'; }
 function tzParam() { return '&tz=' + -new Date().getTimezoneOffset(); }
 function shortDay(iso) {
-  return new Date(iso + 'T00:00:00').toLocaleDateString(undefined, {month: 'short', day: 'numeric'});
+  return new Date(iso + 'T00:00:00').toLocaleDateString('fr-FR', {month: 'short', day: 'numeric'});
 }
-function num(n) { return Number(n || 0).toLocaleString(); }
+function num(n) { return Number(n || 0).toLocaleString('fr-FR'); }
 
 // Change against the period before, signed, with the earlier figure.
 function changeHtml(now, before, days) {
