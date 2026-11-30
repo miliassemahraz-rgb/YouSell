@@ -222,14 +222,18 @@ class QualifiedCompany(BaseModel):
     use_case: ActionText = ""
 
 
+def _company_key(company: str) -> str:
+    return " ".join(company.casefold().split())
+
+
 @router.post("/opportunities/from-search")
 def qualify_company(candidate: QualifiedCompany):
     """Keep retries and duplicate contacts from creating duplicate opportunities."""
     with sales_db() as db:
         db.execute("BEGIN IMMEDIATE")
-        company_key = " ".join(candidate.company.casefold().split())
+        company_key = _company_key(candidate.company)
         for opportunity in db.execute("SELECT id, company FROM opportunity ORDER BY id DESC"):
-            if " ".join(opportunity["company"].casefold().split()) == company_key:
+            if _company_key(opportunity["company"]) == company_key:
                 return {"id": opportunity["id"], "created": False}
         next_action = candidate.next_action or "Vérifier le besoin métier avant de proposer une démo"
         created = _create_opportunity_in(db, candidate.company, next_action)
@@ -296,7 +300,7 @@ async def sync_product_sales(state, product_name: str):
     companies = {}
     for signal in signals:
         company = signal["company"]
-        key = signal["company_id"] or "name:" + " ".join(company.casefold().split())
+        key = signal["company_id"] or "name:" + _company_key(company)
         stage = _SIGNAL_STAGES.get(signal["stage"], "qualified")
         previous = companies.get(key)
         if previous:
@@ -369,19 +373,20 @@ def _sync_companies(companies):
                 (key,),
             ).fetchone()
             if source is None:
-                # Reuse an existing manually entered opportunity for this company.
-                entry = db.execute("""
-                    SELECT id FROM opportunity
-                    WHERE LOWER(TRIM(company)) = LOWER(?)
-                      AND id NOT IN (SELECT opportunity_id FROM opportunity_source)
-                    ORDER BY id DESC LIMIT 1
-                """, (company,)).fetchone()
+                # Match unlinked entries using the same rules as prospect search.
+                candidates = db.execute("""
+                    SELECT id, company, stage FROM opportunity
+                    WHERE id NOT IN (SELECT opportunity_id FROM opportunity_source)
+                    ORDER BY id DESC
+                """)
+                company_key = _company_key(company)
+                entry = next(
+                    (row for row in candidates if _company_key(row["company"]) == company_key),
+                    None,
+                )
                 if entry:
                     opportunity_id = entry["id"]
-                    db.execute(
-                        "UPDATE opportunity SET stage = ? WHERE id = ? AND stage = 'qualified'",
-                        (stage, opportunity_id),
-                    )
+                    _advance_opportunity(db, opportunity_id, entry["stage"], stage)
                 else:
                     opportunity_id = db.execute("""
                         INSERT INTO opportunity (company, stage, next_action) VALUES (?, ?, ?)
@@ -421,13 +426,24 @@ def _sync_companies(companies):
             previous = source["last_stage"]
             if _STAGE_ORDER[stage] <= _STAGE_ORDER[previous]:
                 continue
-            db.execute("""
-                UPDATE opportunity
-                SET stage = ?,
-                    next_action = CASE WHEN next_action = ? THEN ? ELSE next_action END
-                WHERE id = ? AND stage = ?
-            """, (stage, _NEXT_ACTION[previous], _NEXT_ACTION[stage], source["opportunity_id"], previous))
+            current = db.execute(
+                "SELECT stage FROM opportunity WHERE id = ?", (opportunity_id,),
+            ).fetchone()
+            if current:
+                _advance_opportunity(db, opportunity_id, current["stage"], stage)
             db.execute("UPDATE opportunity_source SET last_stage = ? WHERE company_key = ?", (stage, key))
+
+
+def _advance_opportunity(db: sqlite3.Connection, opportunity_id: int, current: Stage, target: Stage) -> bool:
+    if current == "lost" or _STAGE_ORDER[target] <= _STAGE_ORDER[current]:
+        return False
+    db.execute("""
+        UPDATE opportunity
+        SET stage = ?,
+            next_action = CASE WHEN next_action = ? THEN ? ELSE next_action END
+        WHERE id = ?
+    """, (target, _NEXT_ACTION[current], _NEXT_ACTION[target], opportunity_id))
+    return True
 
 
 @router.post("/events")

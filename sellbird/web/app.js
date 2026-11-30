@@ -5823,7 +5823,7 @@ async function loadProductSales() {
   for (const key of ['name', 'audience', 'promise', 'pricing', 'url', 'presentation_url']) {
     profile.elements.namedItem(key).value = data.product?.[key] ?? '';
   }
-  updateSalesPresentationLink(data.product?.presentation_url);
+  updateSalesOfferLinks(data.product);
   profile.hidden = false;
   document.getElementById('product-sales-apply').hidden = !data.product;
   document.getElementById('load-youcraft-profile').hidden = Boolean(data.product);
@@ -6567,8 +6567,17 @@ document.getElementById('load-youcraft-profile').addEventListener('click', event
   form.elements.namedItem('name').focus();
 });
 
-function updateSalesPresentationLink(url) {
-  document.getElementById('sales-presentation-link').href = url || '/static/youcraft-presentation.html';
+function updateSalesOfferLinks(product) {
+  document.getElementById('sales-presentation-link').href =
+    product?.presentation_url || '/static/youcraft-presentation.html';
+
+  const bookingLink = document.getElementById('sales-booking-link');
+  if (product?.url) {
+    bookingLink.href = product.url;
+  } else {
+    bookingLink.removeAttribute('href');
+  }
+  bookingLink.hidden = !product?.url;
 }
 
 document.getElementById('product-sales-profile').addEventListener('submit', async event => {
@@ -6582,7 +6591,7 @@ document.getElementById('product-sales-profile').addEventListener('submit', asyn
   try {
     const result = await writeProductSales('/product', 'PUT', data);
     if (result) {
-      updateSalesPresentationLink(result.presentation_url);
+      updateSalesOfferLinks(result);
       document.getElementById('load-youcraft-profile').hidden = true;
       document.getElementById('product-sales-apply').hidden = false;
       document.getElementById('apply-sales-result').textContent = '';
