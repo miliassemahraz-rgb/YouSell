@@ -12,7 +12,7 @@
 <header><strong>YouSell</strong><span>Démonstration privée · aucun envoi réel</span></header>
 <main>
 <div class="intro"><div><small>Prospection / Ventes produit</small><h1>Ventes YouCraft</h1><p class="muted">Suivez les entreprises, les démonstrations et les prochaines relances.</p></div><button class="primary" id="add">Ajouter une opportunité</button></div>
-<nav class="tabs" aria-label="Ventes produit"><button id="tab-pipeline" aria-controls="pipeline" aria-pressed="true">Opportunités</button><button id="tab-offer" aria-controls="offer" aria-pressed="false">Offre YouCraft</button><button id="tab-collection" aria-controls="collection" aria-pressed="false">Collecte de prospects</button></nav>
+<nav class="tabs" aria-label="Ventes produit"><button id="tab-pipeline" aria-controls="pipeline" aria-pressed="true">Opportunités</button><button id="tab-offer" aria-controls="offer" aria-pressed="false">Offre YouCraft</button><button id="tab-workflow" aria-controls="workflow" aria-pressed="false">Parcours commercial</button><button id="tab-collection" aria-controls="collection" aria-pressed="false">Collecte de prospects</button></nav>
 <section id="pipeline" class="panel" aria-label="Opportunités">
 <div id="stages" class="stages" aria-label="Filtrer par étape"></div>
 <div class="filters"><label>Entreprise<input id="search" type="search" placeholder="Rechercher par nom"></label>
@@ -30,19 +30,37 @@
 <div class="actions"><button class="primary">Enregistrer l’offre</button><a id="view-link" hidden target="_blank" rel="noopener noreferrer">Voir la démo</a><a id="book-link" hidden target="_blank" rel="noopener noreferrer">Réserver une démo</a></div>
 </form>
 </section>
+<section id="workflow" class="panel" hidden>
+<h2>Parcours commercial</h2>
+<p id="workflow-status" role="status"></p>
+<p>Le parcours utilise Sellbird et les connexions YouSell. Aucun compte administrateur YouCraft n’est requis.</p>
+<ol>
+<li><button type="button" id="workflow-prospects">Identifier et qualifier les prospects</button><p>Rechercher des entreprises via le Web ou Salesforce et examiner les contacts et les cas d’usage.</p></li>
+<li><a href="/#campaigns">Préparer les campagnes</a><p>Consulter les séquences préparées par Sellbird.</p></li>
+<li><a href="/#outbox">Valider les messages et suivre les relances</a><p>Consulter les brouillons et les messages en attente dans YouSell.</p></li>
+<li><a href="/#conversations">Traiter les réponses</a><p>Sellbird synchronise les réponses intéressées avec le pipeline commercial.</p></li>
+</ol>
+<h3>Opportunités synchronisées avec le moteur</h3>
+<div class="actions"><button type="button" id="workflow-refresh">Actualiser</button><a href="/#product-sales">Gérer le pipeline dans YouSell</a></div>
+<ul id="workflow-opportunities"></ul>
+</section>
 <section id="collection" class="panel" hidden>
 <h2>Collecte de prospects</h2>
-<p id="collection-status" role="status"></p>
-<div class="actions">
-  <button id="collection-toggle" disabled>Activer la collecte automatique</button>
-  <button id="collection-refresh">Actualiser</button>
-</div>
 <form id="collection-search" class="filters">
+  <label>Source<select id="collection-source" name="source">
+    <option value="internet">Scraping web</option>
+    <option value="salesforce">Salesforce</option>
+  </select></label>
   <label>Secteur<input name="sector" placeholder="Ex. finance" maxlength="100"></label>
   <label>Domaine web<input name="domain" maxlength="255"></label>
   <label>Marché<select name="market"><option value="all">Tous les marchés couverts</option><option value="france">France</option><option value="europe">Autres marchés européens</option><option value="canada">Canada</option></select></label>
   <button type="submit" class="primary">Rechercher</button>
 </form>
+<div id="collection-web">
+  <p id="collection-status" role="status"></p>
+  <button id="collection-toggle" disabled>Activer la collecte automatique</button>
+</div>
+<p id="collection-salesforce" class="muted" hidden>Recherche dans les leads actifs de Salesforce, en lecture seule.</p>
 <p id="collection-results-status" role="status"></p>
 <ul id="collection-results"></ul>
 </section>
@@ -51,6 +69,7 @@
 <dialog id="editor" aria-labelledby="editor-title"><form id="edit-form" class="form">
 <h2 id="editor-title">Opportunité</h2>
 <label>Entreprise<input name="company" required maxlength="160"></label>
+<p id="editor-source" class="muted" hidden></p>
 <div class="grid"><label>Étape<select name="stage"></select></label><label>Date de relance<input name="due" type="date"></label></div>
 <label>Prochaine action<input name="action" maxlength="240"></label>
 <fieldset class="form"><legend>Plan de pilote</legend>
@@ -125,6 +144,8 @@ function render() {
 function openEditor(item) {
   editing=item?.id ?? null;
   editForm.reset();
+  $('editor-source').hidden = !item?.source;
+  $('editor-source').textContent = item?.source ? 'Source : ' + prospectSources[item.source] : '';
   $('editor-title').textContent=item ? item.company : 'Nouvelle opportunité';
   for(const [field,value] of Object.entries(item || {stage:'qualified'})) {
     if(editForm.elements.namedItem(field)) editForm.elements.namedItem(field).value=value;
@@ -134,7 +155,7 @@ function openEditor(item) {
   $('editor').showModal();
 }
 function tab(name) {
-  for(const id of ['pipeline','offer','collection']) { $(id).hidden=id!==name; pressed($('tab-'+id),id===name); }
+  for(const id of ['pipeline','offer','collection','workflow']) { $(id).hidden=id!==name; pressed($('tab-'+id),id===name); }
 }
 $('tab-pipeline').onclick=()=>tab('pipeline');
 $('tab-offer').onclick=()=>tab('offer');
@@ -170,7 +191,7 @@ editForm.onsubmit=event=>{
     $('form-error').hidden=false; return;
   }
   if(editing===null && !values.due && values.stage==='proposal') values.due=dateKey(3);
-  const item={...values,id:editing ?? (globalThis.crypto?.randomUUID?.() || String(Date.now()))};
+  const item={...state.opportunities.find(previous=>previous.id===editing),...values,id:editing ?? (globalThis.crypto?.randomUUID?.() || String(Date.now()))};
   const opportunities=editing===null?[...state.opportunities,item]:state.opportunities.map(previous=>previous.id===editing?item:previous);
   if(save({...state,opportunities},'Opportunité enregistrée.')) { $('editor').close(); render(); }
   else { $('form-error').textContent=status.textContent; $('form-error').hidden=false; }
@@ -201,10 +222,41 @@ offerForm.onsubmit=event=>{
   }
   if(save({...state,offer},'Offre enregistrée.')) updateOfferLinks();
 };
+let workflowRequest = 0;
+
+async function loadWorkflow() {
+  const request = ++workflowRequest;
+  const message = $('workflow-status');
+  const list = $('workflow-opportunities');
+  list.replaceChildren();
+  message.textContent = 'Chargement du pipeline YouSell…';
+  try {
+    const data = await collectionApi('/api/product-sales');
+    if (request !== workflowRequest) return;
+    message.textContent = data.opportunities.length
+      ? 'Pipeline du moteur YouSell chargé.' : 'Aucune opportunité enregistrée dans le moteur.';
+    for (const item of data.opportunities) {
+      const row = node('li');
+      row.append(node('strong', item.company));
+      const due = item.follow_up_on ? 'Relance le ' + new Intl.DateTimeFormat('fr-FR').format(new Date(item.follow_up_on + 'T12:00:00')) : '';
+      row.append(node('p', [stages[item.stage], item.next_action, due].filter(Boolean).join(' · ')));
+      list.append(row);
+    }
+  } catch (error) {
+    if (request === workflowRequest) message.textContent = error.message;
+  }
+}
+
+$('tab-workflow').onclick = () => { tab('workflow'); loadWorkflow(); };
+$('workflow-refresh').onclick = loadWorkflow;
+$('workflow-prospects').onclick = () => { tab('collection'); refreshCollection(); };
+
 let collectionEnabled = null;
 let resultsRequest = 0;
 const collectionStatus = $('collection-status');
 const collectionToggle = $('collection-toggle');
+const collectionSource = $('collection-source');
+const prospectSources = {internet:'Scraping web', salesforce:'Salesforce'};
 const resultsStatus = $('collection-results-status');
 const backendDemoPath = '/static/yousell-demo.html';
 const dashboardTokenKey = 'sellbird-dashboard-token';
@@ -222,6 +274,10 @@ async function collectionApi(path, options = {}) {
     headers:{Authorization:'Bearer '+token, ...(options.headers || {})}
   });
   if (response.status === 401 || response.status === 403) throw new Error('Session YouSell indisponible. Rouvrez la démo depuis le tableau de bord.');
+  if (path.startsWith('/api/product-sales/prospects?') && [422,502,503].includes(response.status)) {
+    const error = await response.json().catch(() => null);
+    if (typeof error?.detail === 'string') throw new Error(error.detail);
+  }
   if (!response.ok) throw new Error('Le moteur YouSell ne répond pas à cette demande.');
   return response.json();
 }
@@ -238,25 +294,29 @@ function showCollection(data) {
 }
 
 async function refreshCollection() {
-  collectionToggle.disabled = true;
-  try { showCollection(await collectionApi('/api/discover/youcraft-auto')); }
-  catch (error) { collectionEnabled = null; collectionStatus.textContent = error.message; }
-  await loadCollectedProspects();
+  const web = collectionSource.value === 'internet';
+  $('collection-web').hidden = !web;
+  $('collection-salesforce').hidden = web;
+  const loading = loadCollectedProspects();
+  if (web) {
+    collectionToggle.disabled = true;
+    try { showCollection(await collectionApi('/api/discover/youcraft-auto')); }
+    catch (error) { collectionEnabled = null; collectionStatus.textContent = error.message; }
+  }
+  await loading;
 }
 
 async function loadCollectedProspects() {
   const request = ++resultsRequest;
   const list = $('collection-results');
   list.replaceChildren();
-  resultsStatus.textContent = '';
-  if (!dashboardToken()) return;
-  const params = new URLSearchParams(new FormData($('collection-search')));
-  params.set('source','internet');
   resultsStatus.textContent = 'Chargement des prospects…';
+  const params = new URLSearchParams(new FormData($('collection-search')));
+  const sourceId = params.get('source');
   try {
     const data = await collectionApi('/api/product-sales/prospects?' + params);
     if (request !== resultsRequest) return;
-    resultsStatus.textContent = data.matched + ' entreprise(s) correspondante(s)' +
+    resultsStatus.textContent = prospectSources[sourceId] + ' · ' + data.matched + ' entreprise(s) correspondante(s)' +
       (data.results.length < data.matched ? ' · 50 premiers résultats affichés' : '') + '.';
     for (const prospect of data.results) {
       const row = node('li');
@@ -270,17 +330,23 @@ async function loadCollectedProspects() {
         row.append(source, ' ');
       }
       const add = node('button','Ajouter au suivi');
-      const exists = () => state.opportunities.some(item => fold(item.company) === fold(prospect.company));
-      function updateButton() { add.disabled = exists(); add.textContent = add.disabled ? 'Déjà dans le suivi' : 'Ajouter au suivi'; }
-      updateButton();
-      add.onclick = () => {
-        if (exists()) { updateButton(); return; }
-        const item = {
-          id:globalThis.crypto.randomUUID(), company:prospect.company, stage:'qualified', due:'',
-          action:prospect.use_case ? ('Valider en démo : '+prospect.use_case).slice(0,240) : 'Vérifier le besoin métier avant de proposer une démo'
-        };
-        if (save({...state, opportunities:[...state.opportunities,item]},'Prospect ajouté au suivi de la démonstration.')) {
-          updateButton(); render();
+      add.onclick = async () => {
+        add.disabled = true;
+        try {
+          const result = await collectionApi('/api/product-sales/opportunities/from-search', {
+            method:'POST', headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({
+              company:prospect.company,
+              next_action:prospect.use_case ? ('Valider en démo : '+prospect.use_case).slice(0,240) : '',
+              industry:(prospect.industry || '').slice(0,240),
+              use_case:(prospect.use_case || '').slice(0,240)
+            })
+          });
+          add.textContent = result.created ? 'Ajouté au pipeline YouSell' : 'Déjà dans le pipeline YouSell';
+          resultsStatus.textContent = add.textContent + ' · ' + prospect.company;
+        } catch (error) {
+          resultsStatus.textContent = error.message;
+          add.disabled = false;
         }
       };
       row.append(add);
@@ -290,7 +356,7 @@ async function loadCollectedProspects() {
 }
 
 $('collection-search').onsubmit = event => { event.preventDefault(); loadCollectedProspects(); };
-$('collection-refresh').onclick = refreshCollection;
+collectionSource.onchange = refreshCollection;
 collectionToggle.onclick = async () => {
   if (collectionEnabled === null) return;
   collectionToggle.disabled = true;
