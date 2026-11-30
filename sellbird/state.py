@@ -1042,9 +1042,17 @@ class StateManager:
                              )
                            ORDER BY o.observed_at DESC, o.rowid DESC LIMIT 1
                        ) AS buying_signal
-                FROM prospects p LEFT JOIN companies c ON c.id = p.company_id
-                WHERE p.status = 'new' AND TRIM(p.company) <> ''
-                  AND p.source NOT IN ('salesforce', 'inbound', 'manual')
+                FROM (
+                    SELECT company, first_name, last_name, title, industry, email, company_id, score, updated_at
+                    FROM prospects
+                    WHERE status = 'new' AND source NOT IN ('salesforce', 'inbound', 'manual')
+                    UNION ALL
+                    SELECT name, '', '', '', industry, '', id, 0, ''
+                    FROM companies c
+                    WHERE c.source LIKE 'discover:%'
+                      AND NOT EXISTS (SELECT 1 FROM prospects p WHERE p.company_id = c.id)
+                ) p LEFT JOIN companies c ON c.id = p.company_id
+                WHERE TRIM(p.company) <> ''
                 ORDER BY p.score DESC, p.updated_at DESC LIMIT 2000
             """) as cursor:
                 return await cursor.fetchall()

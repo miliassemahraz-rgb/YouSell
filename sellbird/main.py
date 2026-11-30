@@ -19,7 +19,7 @@ from sellbird.integrations.mail_provider import NATIVE_PROVIDERS
 from sellbird.pidfile import (
     LOCK_FILE, hold_loop_lock, read_pid, release_loop_lock, remove_pid_file, write_pid_file,
 )
-from sellbird.pipeline import run_profile_stage
+from sellbird.pipeline import run_profile_stage, run_scheduled_youcraft_discovery
 from sellbird.state import StateManager
 
 logging.basicConfig(
@@ -327,6 +327,7 @@ async def heartbeat(stop_event: asyncio.Event | None = None):
             # 0. Approval or autopilot, as the config file says now: the
             # dashboard can switch it while Sellbird runs.
             await sync_sending_mode(config, state)
+            await _run_agents([('youcraft_discovery', run_scheduled_youcraft_discovery(state, config))])
 
             # 1. Check quiet hours. With send windows in recipients' own time
             # zones, quiet hours only stop prospecting and writing: a cycle

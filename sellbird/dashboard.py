@@ -3791,6 +3791,32 @@ def _discovery_queries(body: dict, config):
     )
 
 
+@app.get("/api/discover/youcraft-auto")
+async def get_youcraft_auto_discovery():
+    from sellbird.pipeline import AUTO_DISCOVERY_ENABLED, AUTO_DISCOVERY_LAST_RUN, AUTO_DISCOVERY_STATUS
+
+    state = _state()
+    await state.init_db()
+    return {
+        "enabled": await state.get_setting(AUTO_DISCOVERY_ENABLED) == "on",
+        "last_run": await state.get_setting(AUTO_DISCOVERY_LAST_RUN),
+        "status": await state.get_setting(AUTO_DISCOVERY_STATUS),
+    }
+
+
+@app.put("/api/discover/youcraft-auto")
+async def set_youcraft_auto_discovery(request: Request):
+    from sellbird.pipeline import AUTO_DISCOVERY_ENABLED
+
+    body = await request.json()
+    if not isinstance(body, dict) or not isinstance(body.get("enabled"), bool):
+        return JSONResponse({"message": "Choisissez d’activer ou de désactiver la collecte."}, status_code=400)
+    state = _state()
+    await state.init_db()
+    await state.set_setting(AUTO_DISCOVERY_ENABLED, "on" if body["enabled"] else "off")
+    return await get_youcraft_auto_discovery()
+
+
 @app.get("/api/discover/providers")
 async def get_discovery_providers():
     """What each source does, what it costs, and whether it's ready to use."""

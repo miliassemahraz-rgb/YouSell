@@ -5831,7 +5831,43 @@ async function loadProductSales() {
   status.textContent = '';
   renderProductOpportunities(data.opportunities);
   loadSalesRetryDrafts();
+  loadSalesAutoDiscovery();
 }
+
+const salesAutoDiscovery = document.getElementById('sales-auto-discovery');
+const salesAutoDiscoveryStatus = document.getElementById('sales-auto-discovery-status');
+const salesAutoDiscoveryPath = '/api/discover/youcraft-auto';
+let salesAutoDiscoveryEnabled = false;
+
+function showSalesAutoDiscovery(data) {
+  salesAutoDiscoveryEnabled = data.enabled;
+  salesAutoDiscovery.textContent = data.enabled ? 'Désactiver la collecte automatique' : 'Activer la collecte automatique';
+  const last = data.last_run ? ' Dernière tentative : ' + new Date(data.last_run).toLocaleString('fr-FR') + '.' : '';
+  salesAutoDiscoveryStatus.textContent = data.enabled
+    ? 'Collecte quotidienne via OpenStreetMap lorsque le moteur tourne. ' + (data.status || 'En attente du moteur.') + last
+    : 'Collecte automatique désactivée.';
+  salesAutoDiscovery.disabled = false;
+}
+
+async function loadSalesAutoDiscovery() {
+  const data = await api(salesAutoDiscoveryPath);
+  if (data) showSalesAutoDiscovery(data);
+  else salesAutoDiscoveryStatus.textContent = 'Impossible de charger l’état de la collecte.';
+}
+
+salesAutoDiscovery.addEventListener('click', async () => {
+  salesAutoDiscovery.disabled = true;
+  const data = await api(salesAutoDiscoveryPath, {
+    method: 'PUT',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({enabled: !salesAutoDiscoveryEnabled}),
+  });
+  if (data && Object.hasOwn(data, 'enabled')) showSalesAutoDiscovery(data);
+  else {
+    salesAutoDiscoveryStatus.textContent = 'Impossible de modifier la collecte automatique.';
+    salesAutoDiscovery.disabled = false;
+  }
+});
 
 function salesPilotPlan(item) {
   const details = document.createElement('details');
@@ -6500,7 +6536,7 @@ document.getElementById('sales-prospect-search').addEventListener('submit', asyn
     if (response.status !== 503 && await lockIfRefused(response)) return;
     const data = await response.json();
     if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Recherche impossible.');
-    status.textContent = data.matched + ' entreprise(s) retenue(s) sur ' + data.examined + ' contact(s) examiné(s).'
+    status.textContent = data.matched + ' entreprise(s) retenue(s) sur ' + data.examined + ' résultat(s) examiné(s).'
       + (data.results.length < data.matched ? ' Affichage des 50 premiers.' : '');
     for (const prospect of data.results) {
       const item = document.createElement('li');

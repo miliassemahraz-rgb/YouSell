@@ -15,7 +15,9 @@ conversion does not, so profile the businesses you would actually contact,
 not every row you hold.
 """
 
+import asyncio
 import logging
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, field
 
 logger = logging.getLogger("sellbird.pipeline")
@@ -128,3 +130,53 @@ async def run_prospecting(
         report.errors.append(f"profile: {e}")
 
     return report
+
+
+AUTO_DISCOVERY_ENABLED = "youcraft_auto_discovery_enabled"
+AUTO_DISCOVERY_LAST_RUN = "youcraft_auto_discovery_last_run"
+AUTO_DISCOVERY_STATUS = "youcraft_auto_discovery_status"
+
+
+async def run_scheduled_youcraft_discovery(state, config) -> None:
+    """Use the configured target market and the free discovery provider."""
+    if await state.get_setting(AUTO_DISCOVERY_ENABLED) != "on":
+        return
+    if await state.get_setting("discovery_paused"):
+        await state.set_setting(AUTO_DISCOVERY_STATUS, "Collecte Internet en pause.")
+        return
+    if config.product.name.strip().casefold() != "youcraft" or not (
+        config.icp.geography and config.icp.industries
+    ):
+        await state.set_setting(
+            AUTO_DISCOVERY_STATUS,
+            "Appliquez l’offre YouCraft et configurez les secteurs et les zones de recherche.",
+        )
+        return
+
+    now = datetime.now(timezone.utc)
+    last_run = await state.get_setting(AUTO_DISCOVERY_LAST_RUN)
+    if last_run and now - datetime.fromisoformat(last_run) < timedelta(days=1):
+        return
+
+    from sellbird.collectors.discover import build_queries
+
+    queries = build_queries(config, depth=15, limit=25)[:12]
+    await state.set_setting(AUTO_DISCOVERY_LAST_RUN, now.isoformat())
+    await state.set_setting(AUTO_DISCOVERY_STATUS, "Collecte Internet en cours…")
+    try:
+        report = await asyncio.wait_for(
+            run_prospecting(state, config, "osm", queries, max_spend=0, profile_limit=25),
+            timeout=300,
+        )
+    except Exception:
+        logger.exception("YouCraft automatic discovery failed")
+        await state.set_setting(AUTO_DISCOVERY_STATUS, "Collecte interrompue. Consultez le journal du moteur.")
+        return
+    results = report.discover or {}
+    message = (
+        f"{results.get('new_companies', 0)} nouvelle(s) entreprise(s), "
+        f"{report.profiled_companies} site(s) analysé(s)."
+    )
+    if report.errors or results.get("stopped"):
+        message += " Collecte partielle ou interrompue. Consultez le journal du moteur."
+    await state.set_setting(AUTO_DISCOVERY_STATUS, message)
