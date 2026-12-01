@@ -2000,19 +2000,113 @@ class StateManager:
             await db.commit()
             return item_id if cursor.rowcount > 0 else None
 
-    async def demo_recap_status(self, opportunity_id: int) -> str | None:
+    async def queue_opportunity_intro(self, opportunity_id: int, prospect: Prospect,
+                                     subject: str, body: str, provider: str) -> tuple[str, bool]:
+        """Use the cold-mail sender and serialize first-contact deduplication."""
+        async with self._connect() as db:
+            await db.execute("BEGIN IMMEDIATE")
+            async with db.execute("""
+                SELECT id FROM outbox WHERE kind = 'sequence' AND step = 1
+                  AND (campaign_id = ? OR prospect_id = ? OR to_email = ?)
+                ORDER BY created_at DESC LIMIT 1
+            """, (f"product-first:{opportunity_id}", prospect.id, _norm(prospect.email))) as cursor:
+                existing = await cursor.fetchone()
+            if existing:
+                return existing[0], False
+            item_id = _new_id()
+            await db.execute("""
+                INSERT INTO outbox (id,campaign_id,prospect_id,step,kind,to_email,
+                                    subject,body,status,send_at,provider,approved_by)
+                VALUES (?,?,?,1,'sequence',?,?,?,'approved',?,?,'you')
+            """, (item_id,f"product-first:{opportunity_id}",prospect.id,_norm(prospect.email),
+                  subject,body,_utcnow().isoformat(),provider))
+            await db.commit()
+            return item_id, True
+
+    async def opportunity_mail_history(self, opportunity_id: int, prospect_id: str | None) -> tuple[list, list, list]:
+        async with self._connect() as db:
+            db.row_factory = aiosqlite.Row
+            async with db.execute("""
+                SELECT id, campaign_id, prospect_id, subject, status, error, sent_at, created_at,
+                       sent_at IS NULL OR sent_at = '' AS no_sent_at,
+                       message_id IS NULL OR message_id = '' AS no_message_id
+                FROM outbox WHERE campaign_id IN (?,?,?)
+                ORDER BY created_at DESC LIMIT 20
+            """, tuple(f"{prefix}:{opportunity_id}" for prefix in
+                       ("product-first", "product-demo-booking", "product-demo"))) as cursor:
+                outgoing = await cursor.fetchall()
+            if not prospect_id:
+                prospect_id = next((row["prospect_id"] for row in outgoing
+                                    if row["campaign_id"] == f"product-first:{opportunity_id}"), None)
+            async with db.execute("""
+                SELECT thread_json FROM conversations WHERE prospect_id = ? AND channel = 'email'
+                ORDER BY updated_at DESC LIMIT 3
+            """, (prospect_id,)) as cursor:
+                threads = await cursor.fetchall()
+            async with db.execute("""
+                SELECT starts_at FROM meetings WHERE prospect_id = ? AND status = 'booked'
+                ORDER BY created_at DESC LIMIT 1
+            """, (prospect_id,)) as cursor:
+                meeting = await cursor.fetchone()
+        return outgoing, threads, meeting
+
+    async def return_known_failed_mail_to_review(self, opportunity_id: int, item_id: str) -> bool:
+        async with self._connect() as db:
+            cursor = await db.execute("""
+                UPDATE outbox SET status='pending_review', approved_by='', error='', updated_at=?
+                WHERE id=? AND status='failed' AND COALESCE(sent_at,'')=''
+                  AND COALESCE(message_id,'')='' AND COALESCE(error,'') <> ''
+                  AND error NOT LIKE ?
+                  AND campaign_id IN (?,?,?)
+            """, (_utcnow().isoformat(), item_id, MAYBE_SENT_PREFIX + "%",
+                  *(f"{prefix}:{opportunity_id}" for prefix in
+                    ("product-first", "product-demo-booking", "product-demo"))))
+            await db.commit()
+            return cursor.rowcount == 1
+
+    async def queued_booking_opportunity_ids(self) -> set[int]:
+        async with self._connect() as db:
+            async with db.execute("""
+                SELECT DISTINCT campaign_id FROM outbox
+                WHERE kind = 'reply' AND campaign_id GLOB 'product-demo-booking:[0-9]*'
+            """) as cursor:
+                return {
+                    int(key) for (campaign_id,) in await cursor.fetchall()
+                    if (key := campaign_id.partition(":")[2]).isdecimal()
+                }
+
+    async def failed_demo_mails(self) -> list[dict[str, str]]:
+        async with self._connect() as db:
+            async with db.execute("""
+                SELECT campaign_id, subject, error FROM outbox
+                WHERE status = 'failed'
+                  AND (campaign_id GLOB 'product-first:[0-9]*' OR campaign_id GLOB 'product-demo:[0-9]*'
+                       OR campaign_id GLOB 'product-demo-booking:[0-9]*')
+                ORDER BY campaign_id
+            """) as cursor:
+                return [
+                    {"key": key, "subject": subject or "", "reason": error or ""}
+                    for key, subject, error in await cursor.fetchall()
+                ]
+
+    async def demo_mail_delivery(self, opportunity_id: int, *, booking: bool = False) -> dict | None:
+        key = f"product-demo-booking:{opportunity_id}" if booking else f"product-demo:{opportunity_id}"
         async with self._connect() as db:
             async with db.execute(
-                "SELECT status FROM outbox WHERE campaign_id = ? AND kind = 'reply' LIMIT 1",
-                (f"product-demo:{opportunity_id}",),
+                "SELECT status, sent_at FROM outbox WHERE campaign_id = ? AND kind = 'reply' LIMIT 1",
+                (key,),
             ) as cursor:
                 row = await cursor.fetchone()
-        return row[0] if row else None
+        return {"status": row[0], "sent_at": row[1]} if row else None
+
+    async def demo_recap_status(self, opportunity_id: int, *, booking: bool = False) -> str | None:
+        delivery = await self.demo_mail_delivery(opportunity_id, booking=booking)
+        return delivery["status"] if delivery else None
 
     async def queue_demo_recap(self, opportunity_id: int, prospect: Prospect, subject: str,
-                               body: str, provider: str) -> tuple[str, bool]:
-        """Reserve one confirmed recap per opportunity, including concurrent retries."""
-        key = f"product-demo:{opportunity_id}"
+                               body: str, provider: str, *, booking: bool = False) -> tuple[str, bool]:
+        """Reserve one approved message of each kind per opportunity."""
+        key = f"product-demo-booking:{opportunity_id}" if booking else f"product-demo:{opportunity_id}"
         async with self._connect() as db:
             await db.execute("BEGIN IMMEDIATE")
             async with db.execute(

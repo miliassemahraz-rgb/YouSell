@@ -35,19 +35,27 @@ _FIELDS = {
 _QUOTE = re.compile(r"^(?:>|-{2,}\s*(?:message|original)|on .+ wrote:|le .+ a écrit\s*:)", re.I)
 
 
-def parse_discovery_reply(text: str) -> DiscoverySheet | None:
+def discovery_reply_fields(text: str) -> dict[str, str]:
     """Read filled labels, ignoring quoted originals and blank placeholders."""
     answers = {}
+    ambiguous = set()
     for line in text.splitlines():
         line = line.strip()
         if _QUOTE.match(line):
             break
         label, separator, value = line.partition(":")
         key = _FIELDS.get(label.strip().casefold())
-        if separator and key and value.strip():
-            answers.setdefault(key, value.strip())
+        value = value.strip()
+        if separator and key and value:
+            if key in answers and answers[key] != value:
+                ambiguous.add(key)
+            answers.setdefault(key, value)
+    return {key: value for key, value in answers.items() if key not in ambiguous}
+
+
+def parse_discovery_reply(text: str) -> DiscoverySheet | None:
     try:
-        return DiscoverySheet.model_validate(answers)
+        return DiscoverySheet.model_validate(discovery_reply_fields(text))
     except ValidationError:
         return None
 

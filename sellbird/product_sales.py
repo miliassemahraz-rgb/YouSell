@@ -15,10 +15,10 @@ from pydantic import BaseModel, HttpUrl, PositiveInt, StringConstraints
 from sellbird.config import ConfigFileNotFoundError, load_config
 from sellbird.integrations.mail_provider import NATIVE_PROVIDERS
 from sellbird.models.conversation import Conversation
-from sellbird.state import StateManager
+from sellbird.state import MAYBE_SENT_PREFIX, StateManager
 from sellbird.product_prospecting import AUDIENCES, USE_CASES, normalized
 from sellbird.workspace_home import current_home
-from sellbird.youcraft_discovery import DiscoverySheet, build_discovery_prompt, parse_discovery_reply
+from sellbird.youcraft_discovery import DiscoverySheet, build_discovery_prompt, discovery_reply_fields, parse_discovery_reply
 
 router = APIRouter(prefix="/api/product-sales")
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=160)]
@@ -68,6 +68,38 @@ class StageUpdate(BaseModel):
     stage: Stage
 
 
+BriefText = Annotated[str, StringConstraints(strip_whitespace=True, max_length=1600)]
+BriefOutput = Annotated[str, StringConstraints(max_length=12000)]
+
+
+class SharedDemoPreparation(BaseModel):
+    contact: BriefText = ""
+    activity: BriefText = ""
+    useCase: BriefText = ""
+    current: BriefText = ""
+    problem: BriefText = ""
+    outcome: BriefText = ""
+    criterion: BriefText = ""
+    validated: BriefText = ""
+    objections: BriefText = ""
+    nextStep: BriefText = ""
+    followUpDate: date | None = None
+    prompt: BriefOutput = ""
+    speech: BriefOutput = ""
+
+
+class DemoPreparationUpdate(SharedDemoPreparation):
+    revision: PositiveInt | None = None
+
+
+class OpportunityContext(BaseModel):
+    fact: Annotated[str, StringConstraints(max_length=400)] = ""
+    use_case: Annotated[str, StringConstraints(max_length=800)] = ""
+    source: HttpUrl | None = None
+    domain: Annotated[str, StringConstraints(max_length=255)] = ""
+    revision: PositiveInt | None = None
+
+
 @contextmanager
 def sales_db():
     folder = current_home().data_dir
@@ -88,6 +120,40 @@ def sales_db():
                     company TEXT NOT NULL,
                     next_action TEXT NOT NULL,
                     stage TEXT NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS opportunity_demo_preparation (
+                    opportunity_id INTEGER PRIMARY KEY,
+                    preparation TEXT NOT NULL,
+                    revision INTEGER NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS opportunity_research_context (
+                    opportunity_id INTEGER PRIMARY KEY,
+                    context TEXT NOT NULL,
+                    revision INTEGER NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS opportunity_acquisition (
+                    opportunity_id INTEGER PRIMARY KEY,
+                    channel TEXT NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS opportunity_acquisition_signal (
+                    opportunity_id INTEGER PRIMARY KEY,
+                    label TEXT NOT NULL,
+                    url TEXT NOT NULL
+                )
+            """)
+            db.execute("""
+                CREATE TABLE IF NOT EXISTS opportunity_milestone (
+                    opportunity_id INTEGER NOT NULL,
+                    milestone TEXT NOT NULL,
+                    PRIMARY KEY (opportunity_id, milestone)
                 )
             """)
             db.execute("""
@@ -167,7 +233,13 @@ def overview():
         opportunities = db.execute("""
             SELECT o.*, f.due_on AS follow_up_on, pilot.plan AS pilot_plan, demo.brief AS demo_brief, contact.prospect_id IS NOT NULL AS recap_available,
                    discovery.answers AS discovery_answers, discovery.verified AS discovery_verified,
-                   result.outcome AS pilot_outcome
+                   result.outcome AS pilot_outcome, COALESCE(acq.channel, '') AS acquisition_channel,
+                   COALESCE(signal.label, '') AS acquisition_signal,
+                   COALESCE(signal.url, '') AS acquisition_signal_url,
+                   EXISTS(SELECT 1 FROM opportunity_milestone m WHERE m.opportunity_id=o.id AND m.milestone='booking') AS booking_confirmed,
+                   EXISTS(SELECT 1 FROM opportunity_milestone m WHERE m.opportunity_id=o.id AND m.milestone='demo_held') AS demo_held,
+                   EXISTS(SELECT 1 FROM opportunity_milestone m WHERE m.opportunity_id=o.id AND m.milestone='pilot_started') AS pilot_started,
+                   prep.preparation AS demo_preparation, prep.revision AS demo_preparation_revision, research.context AS research_context
             FROM opportunity o
             LEFT JOIN opportunity_follow_up f ON f.opportunity_id = o.id
             LEFT JOIN opportunity_pilot pilot ON pilot.opportunity_id = o.id
@@ -175,6 +247,10 @@ def overview():
             LEFT JOIN opportunity_demo_contact contact ON contact.opportunity_id = o.id
             LEFT JOIN opportunity_discovery discovery ON discovery.opportunity_id = o.id
             LEFT JOIN opportunity_pilot_outcome result ON result.opportunity_id = o.id
+            LEFT JOIN opportunity_demo_preparation prep ON prep.opportunity_id = o.id
+            LEFT JOIN opportunity_research_context research ON research.opportunity_id = o.id
+            LEFT JOIN opportunity_acquisition acq ON acq.opportunity_id = o.id
+            LEFT JOIN opportunity_acquisition_signal signal ON signal.opportunity_id = o.id
             ORDER BY o.id DESC
         """).fetchall()
     return {
@@ -184,11 +260,55 @@ def overview():
                 **dict(row),
                 "pilot_plan": PilotPlan.model_validate_json(row["pilot_plan"]) if row["pilot_plan"] else None,
                 "discovery_answers": DiscoverySheet.model_validate_json(row["discovery_answers"]) if row["discovery_answers"] else None,
+                "research_context": OpportunityContext.model_validate_json(row["research_context"]) if row["research_context"] else None,
+                "demo_preparation": SharedDemoPreparation.model_validate_json(row["demo_preparation"]) if row["demo_preparation"] else None,
                 "pilot_outcome": PilotOutcome.model_validate_json(row["pilot_outcome"]) if row["pilot_outcome"] else None,
             }
             for row in opportunities
         ],
     }
+
+
+@router.put("/opportunities/{opportunity_id}/demo-preparation")
+def save_demo_preparation(opportunity_id: int, update: DemoPreparationUpdate):
+    with sales_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM opportunity WHERE id = ?", (opportunity_id,)).fetchone():
+            raise HTTPException(404, "Opportunité introuvable.")
+        row = db.execute(
+            "SELECT revision FROM opportunity_demo_preparation WHERE opportunity_id = ?", (opportunity_id,),
+        ).fetchone()
+        revision = row["revision"] if row else None
+        if update.revision != revision:
+            raise HTTPException(409, "Cette fiche a changé depuis son ouverture. Rouvrez-la avant de modifier la version partagée.")
+        next_revision = (revision or 0) + 1
+        db.execute("""
+            INSERT INTO opportunity_demo_preparation (opportunity_id, preparation, revision)
+            VALUES (?, ?, ?)
+            ON CONFLICT(opportunity_id) DO UPDATE SET
+                preparation = excluded.preparation, revision = excluded.revision
+        """, (opportunity_id, update.model_dump_json(exclude={"revision"}), next_revision))
+    return {"success": True, "revision": next_revision}
+
+
+@router.put("/opportunities/{opportunity_id}/research-context")
+def save_research_context(opportunity_id: int, update: OpportunityContext):
+    with sales_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM opportunity WHERE id = ?", (opportunity_id,)).fetchone():
+            raise HTTPException(404, "Opportunité introuvable.")
+        row = db.execute(
+            "SELECT revision FROM opportunity_research_context WHERE opportunity_id = ?", (opportunity_id,),
+        ).fetchone()
+        revision = row["revision"] if row else None
+        if update.revision != revision:
+            raise HTTPException(409, "Ce contexte a changé. Actualisez l’opportunité avant de l’enregistrer.")
+        saved = update.model_copy(update={"revision": (revision or 0) + 1})
+        db.execute("""
+            INSERT INTO opportunity_research_context VALUES (?, ?, ?)
+            ON CONFLICT(opportunity_id) DO UPDATE SET context = excluded.context, revision = excluded.revision
+        """, (opportunity_id, saved.model_dump_json(), saved.revision))
+    return {"success": True, "context": saved}
 
 
 @router.put("/product")
@@ -220,6 +340,10 @@ class QualifiedCompany(BaseModel):
     next_action: ActionText = ""
     industry: ActionText = ""
     use_case: ActionText = ""
+    research_context: OpportunityContext | None = None
+    acquisition_channel: Literal["internet", "salesforce"] | None = None
+    signal_label: ActionText = ""
+    signal_url: HttpUrl | None = None
 
 
 @router.post("/opportunities/from-search")
@@ -230,7 +354,7 @@ def qualify_company(candidate: QualifiedCompany):
         company_key = " ".join(candidate.company.casefold().split())
         for opportunity in db.execute("SELECT id, company FROM opportunity ORDER BY id DESC"):
             if " ".join(opportunity["company"].casefold().split()) == company_key:
-                return {"id": opportunity["id"], "created": False}
+                return {"id": opportunity["id"], "created": False, "context_saved": False}
         next_action = candidate.next_action or "Vérifier le besoin métier avant de proposer une démo"
         created = _create_opportunity_in(db, candidate.company, next_action)
         if candidate.industry or candidate.use_case:
@@ -238,7 +362,19 @@ def qualify_company(candidate: QualifiedCompany):
                 "INSERT INTO opportunity_market_context VALUES (?, ?, ?)",
                 (created, candidate.industry, candidate.use_case),
             )
-        return {"id": created, "created": True}
+        if candidate.acquisition_channel:
+            db.execute("INSERT INTO opportunity_acquisition VALUES (?, ?)", (created, candidate.acquisition_channel))
+        if candidate.signal_label and candidate.signal_url:
+            db.execute("INSERT INTO opportunity_acquisition_signal VALUES (?, ?, ?)",
+                       (created, candidate.signal_label, str(candidate.signal_url)))
+        context = candidate.research_context
+        if context is not None:
+            saved = context.model_copy(update={"revision": 1})
+            db.execute("""
+                INSERT INTO opportunity_research_context (opportunity_id, context, revision)
+                VALUES (?, ?, 1)
+            """, (created, saved.model_dump_json()))
+        return {"id": created, "created": True, "context_saved": context is not None}
 
 
 @router.patch("/opportunities/{opportunity_id}")
@@ -305,7 +441,7 @@ async def sync_product_sales(state, product_name: str):
         if brief is None and signal["positive_thread"] is not None and is_youcraft:
             brief = _youcraft_demo_brief(signal)
         recipient = previous[3] if previous else None
-        if recipient is None and brief and signal["positive_thread"] is not None:
+        if recipient is None and ((brief and signal["positive_thread"] is not None) or signal["stage"] == "meeting_booked"):
             recipient = signal["prospect_id"]
         discovery = previous[4] if previous else None
         if discovery is None and is_youcraft and signal["positive_thread"]:
@@ -315,7 +451,8 @@ async def sync_product_sales(state, product_name: str):
                     discovery = parse_discovery_reply(message.content)
                     if discovery:
                         break
-        companies[key] = (company.strip(), stage, brief, recipient, discovery)
+        booked = signal["stage"] == "meeting_booked" or bool(previous and previous[5])
+        companies[key] = (company.strip(), stage, brief, recipient, discovery, booked)
     if companies:
         await asyncio.to_thread(_sync_companies, companies)
 
@@ -363,7 +500,7 @@ def _youcraft_demo_brief(signal):
 def _sync_companies(companies):
     with sales_db() as db:
         db.execute("BEGIN IMMEDIATE")
-        for key, (company, stage, brief, recipient, discovery) in companies.items():
+        for key, (company, stage, brief, recipient, discovery, booked) in companies.items():
             source = db.execute(
                 "SELECT opportunity_id, last_stage FROM opportunity_source WHERE company_key = ?",
                 (key,),
@@ -396,6 +533,8 @@ def _sync_companies(companies):
                 db.execute("INSERT INTO opportunity_source VALUES (?, ?, ?)", (key, opportunity_id, stage))
             else:
                 opportunity_id = source["opportunity_id"]
+            if booked:
+                db.execute("INSERT OR IGNORE INTO opportunity_milestone VALUES (?, 'booking')", (opportunity_id,))
             if brief:
                 db.execute("""
                     INSERT INTO opportunity_demo_brief (opportunity_id, brief) VALUES (?, ?)
@@ -430,6 +569,20 @@ def _sync_companies(companies):
             db.execute("UPDATE opportunity_source SET last_stage = ? WHERE company_key = ?", (stage, key))
 
 
+class MilestoneUpdate(BaseModel):
+    milestone: Literal["demo_held", "pilot_started"]
+
+
+@router.post("/opportunities/{opportunity_id}/milestones")
+def record_opportunity_milestone(opportunity_id: int, update: MilestoneUpdate):
+    with sales_db() as db:
+        db.execute("BEGIN IMMEDIATE")
+        if not db.execute("SELECT 1 FROM opportunity WHERE id = ?", (opportunity_id,)).fetchone():
+            raise HTTPException(404, "Opportunité introuvable.")
+        db.execute("INSERT OR IGNORE INTO opportunity_milestone VALUES (?, ?)", (opportunity_id, update.milestone))
+    return {"success": True}
+
+
 @router.post("/events")
 def record_sales_event(event: SalesEvent):
     """Accept a milestone from a trusted local integration."""
@@ -452,6 +605,8 @@ def record_sales_event(event: SalesEvent):
         old_stage = opportunity["stage"]
         applied = old_stage != "lost" and _STAGE_ORDER[event.stage] > _STAGE_ORDER[old_stage]
         if applied:
+            if event.stage == "trial":
+                db.execute("INSERT OR IGNORE INTO opportunity_milestone VALUES (?, 'pilot_started')", (event.opportunity_id,))
             db.execute("""
                 UPDATE opportunity
                 SET stage = ?,
@@ -516,22 +671,131 @@ def _demo_prospect_id(opportunity_id: int) -> str | None:
     return row["prospect_id"] if row else None
 
 
+@router.get("/mail-failures")
+async def list_demo_mail_failures():
+    state = StateManager(current_home().db_path)
+    await state.init_db()
+    failures = []
+    for mail in await state.failed_demo_mails():
+        prefix, _, raw_id = mail["key"].partition(":")
+        if raw_id.isdecimal():
+            failures.append({
+                "opportunity_id": int(raw_id),
+                "kind": {"product-first":"intro", "product-demo-booking":"booking"}.get(prefix, "recap"),
+                "subject": mail["subject"],
+                "reason": mail["reason"],
+            })
+    queued = await state.queued_booking_opportunity_ids()
+    with sales_db() as db:
+        booked = db.execute("""
+            SELECT m.opportunity_id FROM opportunity_milestone m
+            JOIN opportunity_demo_contact c ON c.opportunity_id = m.opportunity_id
+            JOIN opportunity o ON o.id = m.opportunity_id
+            WHERE m.milestone = 'booking' AND o.stage NOT IN ('won', 'lost')
+        """).fetchall()
+    return {"failures": failures, "booking_pending": [
+        row["opportunity_id"] for row in booked if row["opportunity_id"] not in queued
+    ]}
+
+
+@router.post("/opportunities/{opportunity_id}/intro-email")
+async def approve_opportunity_intro(opportunity_id: int, message: DemoRecap):
+    with sales_db() as db:
+        opportunity = db.execute("SELECT company, stage FROM opportunity WHERE id = ?", (opportunity_id,)).fetchone()
+    if not opportunity:
+        raise HTTPException(404, "Opportunité introuvable.")
+    state = StateManager(current_home().db_path)
+    await state.init_db()
+    prospect = await state.get_prospect_by_email(message.to_email)
+    company_key = lambda name: " ".join(name.casefold().split())
+    if (opportunity["stage"] != "qualified" or not prospect or prospect.status not in {"new", "queued"}
+            or company_key(prospect.company) != company_key(opportunity["company"])
+            or prospect.email_status != "verified" or await state.is_suppressed(message.to_email)):
+        raise HTTPException(409, "Utilisez un contact vérifié de cette entreprise, encore éligible à un premier envoi.")
+    try:
+        email = load_config().channels.email
+    except ConfigFileNotFoundError:
+        raise HTTPException(409, "Configurez d’abord Sellbird.") from None
+    if not email.enabled or email.provider not in NATIVE_PROVIDERS:
+        raise HTTPException(409, "Activez une boîte Gmail, Microsoft ou SMTP dans Sellbird.")
+    item_id, created = await state.queue_opportunity_intro(
+        opportunity_id, prospect, message.subject, message.body, email.provider
+    )
+    return {"success": True, "id": item_id, "created": created}
+
+
+@router.get("/opportunities/{opportunity_id}/mail-history")
+async def opportunity_mail_history(opportunity_id: int):
+    with sales_db() as db:
+        exists = db.execute("SELECT 1 FROM opportunity WHERE id = ?", (opportunity_id,)).fetchone()
+    if not exists:
+        raise HTTPException(404, "Opportunité introuvable.")
+    state = StateManager(current_home().db_path)
+    await state.init_db()
+    prospect_id = await asyncio.to_thread(_demo_prospect_id, opportunity_id)
+    outgoing, threads, meeting = await state.opportunity_mail_history(opportunity_id, prospect_id)
+    messages = []
+    for row in outgoing:
+        mail = dict(row)
+        retryable = bool(mail["status"] == "failed" and mail["no_sent_at"] and mail["no_message_id"]
+                         and mail["error"] and not mail["error"].startswith(MAYBE_SENT_PREFIX))
+        messages.append({**mail, "retryable":retryable})
+    incoming = []
+    for row in threads:
+        incoming.extend(message for message in Conversation.thread_from_json(row["thread_json"])
+                        if message.sender == "prospect")
+    incoming.sort(key=lambda message: message.timestamp.isoformat(), reverse=True)
+    reply = next((message for message in incoming if discovery_reply_fields(message.content)), None)
+    fields = discovery_reply_fields(reply.content) if reply else {}
+    return {"outgoing": messages, "incoming": incoming[:5],
+            "questionnaire_reply": reply, "questionnaire_fields": fields,
+            "meeting": dict(meeting) if meeting else None}
+
+
+@router.post("/opportunities/{opportunity_id}/mail-history/{item_id}/review")
+async def return_failed_mail_to_review(opportunity_id: int, item_id: str):
+    state = StateManager(current_home().db_path)
+    if not await state.return_known_failed_mail_to_review(opportunity_id,item_id):
+        raise HTTPException(409, "Ce message a déjà été envoyé ou son expédition reste incertaine.")
+    return {"success": True}
+
+
 @router.get("/opportunities/{opportunity_id}/demo-recap")
 async def demo_recap_recipient(opportunity_id: int):
+    return await _demo_mail_recipient(opportunity_id)
+
+
+@router.get("/opportunities/{opportunity_id}/booking-email")
+async def demo_booking_recipient(opportunity_id: int):
+    return await _demo_mail_recipient(opportunity_id, booking=True)
+
+
+async def _demo_mail_recipient(opportunity_id: int, *, booking: bool = False):
     state = StateManager(current_home().db_path)
     prospect_id = await asyncio.to_thread(_demo_prospect_id, opportunity_id)
     prospect = await state.get_prospect(prospect_id) if prospect_id else None
     if not prospect or not prospect.email or prospect.status in {"lost", "opted_out"}:
         raise HTTPException(409, "Aucun destinataire disponible pour ce suivi.")
+    delivery = await state.demo_mail_delivery(opportunity_id, booking=booking)
     return {
         "email": prospect.email,
         "first_name": prospect.first_name,
-        "outbox_status": await state.demo_recap_status(opportunity_id),
+        "outbox_status": delivery["status"] if delivery else None,
+        "sent_at": delivery["sent_at"] if delivery else None,
     }
 
 
 @router.post("/opportunities/{opportunity_id}/demo-recap")
 async def confirm_demo_recap(opportunity_id: int, recap: DemoRecap):
+    return await _queue_demo_mail(opportunity_id, recap)
+
+
+@router.post("/opportunities/{opportunity_id}/booking-email")
+async def confirm_demo_booking_email(opportunity_id: int, message: DemoRecap):
+    return await _queue_demo_mail(opportunity_id, message, booking=True)
+
+
+async def _queue_demo_mail(opportunity_id: int, recap: DemoRecap, *, booking: bool = False):
     state = StateManager(current_home().db_path)
     prospect_id = await asyncio.to_thread(_demo_prospect_id, opportunity_id)
     prospect = await state.get_prospect(prospect_id) if prospect_id else None
@@ -545,7 +809,7 @@ async def confirm_demo_recap(opportunity_id: int, recap: DemoRecap):
     if not email.enabled or email.provider not in NATIVE_PROVIDERS:
         raise HTTPException(409, "Activez une boîte Gmail, Microsoft ou SMTP dans Sellbird.")
     item_id, created = await state.queue_demo_recap(
-        opportunity_id, prospect, recap.subject, recap.body, email.provider,
+        opportunity_id, prospect, recap.subject, recap.body, email.provider, booking=booking,
     )
     return {"success": True, "id": item_id, "created": created}
 
